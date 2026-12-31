@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import worker,{metadata,imageType} from '../src/worker.js';
 const db=new DatabaseSync(':memory:');db.exec(fs.readFileSync(new URL('../migrations/0001_initial.sql',import.meta.url),'utf8'));
 db.exec(fs.readFileSync(new URL('../migrations/0002_storage.sql',import.meta.url),'utf8'));
-function bind(sql,values=[]){let q=db.prepare(sql);const normalize=v=>v instanceof ArrayBuffer?new Uint8Array(v):v;let v=values.map(normalize);return {bind:(...args)=>bind(sql,args),first:async()=>q.get(...v),all:async()=>({results:q.all(...v)}),run:async()=>q.run(...v),_run:()=>q.run(...v)}}
+function bind(sql,values=[]){let q=db.prepare(sql);const normalize=v=>v instanceof ArrayBuffer?new Uint8Array(v):v;let v=values.map(normalize);return {bind:(...args)=>bind(sql,args),first:async()=>q.get(...v),all:async()=>({results:q.all(...v)}),run:async()=>({meta:q.run(...v)}),_run:()=>({meta:q.run(...v)})}}
 const env={DB:{prepare:bind,batch:async statements=>{db.exec('BEGIN');try{let results=statements.map(s=>s._run());db.exec('COMMIT');return results}catch(e){db.exec('ROLLBACK');throw e}}},ADMIN_GITHUB_ID:'100',TURNSTILE_SECRET:'fake-test',TURNSTILE_SITE_KEY:'test-key'};
 const base='https://nmr.test';
 const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -107,4 +107,100 @@ test('unavailable budget is never displayed as zero and does not block archive r
  const r=await worker.fetch(new Request(base+'/api/archive',{headers:{Authorization:'Bearer '+failing.ARCHIVE_KEY}}),failing);
  assert.equal(r.status,200);
  assert.equal((await r.json()).storage_level,'unknown');
+});
+
+async function quotaUser(id){
+ const token='quota-'+id;
+ await bind('INSERT INTO sessions VALUES(?,?,?,?)',[await hash(token),id,'member'+id,Date.now()+86400000]).run();
+ return token;
+}
+
+// All requests pass the initial quota read before any are allowed to commit.
+function simultaneousChallenges(t,n){
+ let release;
+ const ready=new Promise(resolve=>{release=resolve});
+ t.mock.method(globalThis,'fetch',async()=>{
+  if(--n===0)release();
+  await ready;
+  return mockChallenge();
+ });
+}
+const postSample=(token,key)=>request('/api/samples',{method:'POST',token,body:form(key)});
+const checkStatuses=(responses,accepted,denied)=>{
+ assert.equal(responses.filter(r=>r.status===201).length,accepted);
+ assert.equal(responses.filter(r=>r.status===429).length,denied);
+};
+
+test('a burst cannot exceed 10 per account or leave rejected image chunks',async t=>{
+ const token=await quotaUser('510');
+ t.mock.method(globalThis,'fetch',mockChallenge);
+ const initial=await postSample(token,'initial');
+ assert.equal(initial.status,201);
+ const seed=(await initial.json()).id;
+ const before=db.prepare('SELECT bytes FROM storage_budget').get().bytes;
+ simultaneousChallenges(t,15);
+ const image=new Uint8Array(900001);
+ image.set(png);
+ const results=await Promise.all(Array.from({length:15},(_,i)=>{
+  const body=form('burst-'+i);
+  body.append('images',new File([image],'chunked.png',{type:'image/png'}));
+  return request('/api/samples',{method:'POST',token,body});
+ }));
+ checkStatuses(results,9,6);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM samples WHERE github_id='510'").get().n,10);
+ assert.equal(db.prepare('SELECT bytes FROM storage_budget').get().bytes,before+9*(image.length+png.length));
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM chunks').get().n,9);
+ assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ assert.equal((await postSample(token,'over-limit')).status,429);
+ assert.equal((await (await postSample(token,'initial')).json()).id,seed);
+ assert.equal((await postSample(await quotaUser('511'),'initial')).status,201);
+});
+
+test('concurrent requests with identical IDs share the last slot and can retry',async t=>{
+ const token=await quotaUser('520');
+ t.mock.method(globalThis,'fetch',mockChallenge);
+ for(let i=0;i<9;i++)assert.equal((await postSample(token,'entry-'+i)).status,201);
+ simultaneousChallenges(t,8);
+ const replies=await Promise.all(Array.from({length:8},()=>postSample(token,'same')));
+ assert.equal(replies.filter(r=>r.status===201).length,1);
+ assert.equal(replies.filter(r=>r.status===200).length,7);
+ const ids=await Promise.all(replies.map(async r=>(await r.json()).id));
+ assert.equal(new Set(ids).size,1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM images WHERE sample_id=?').get(ids[0]).n,1);
+ await request('/api/samples/'+ids[0]+'/remove',{method:'POST',token:'admin-token',body:'{"reason":"test"}'});
+ assert.equal((await postSample(token,'same')).status,410);
+ assert.equal((await postSample(token,'over')).status,429);
+});
+
+test('events and reports have independent, atomic rolling quotas',async t=>{
+ t.mock.method(globalThis,'fetch',mockChallenge);
+ const token=await quotaUser('530');
+ const id=(await (await postSample(token,'normal')).json()).id;
+ for(const [path,limit,payload] of [
+  ['events',20,{kind:'Correction',text:'Testing'}],
+  ['reports',10,{reason:'Testing'}]
+ ]){
+  const post=()=>request('/api/samples/'+id+'/'+path,{token,method:'POST',body:JSON.stringify(payload)});
+  const replies=await Promise.all(Array.from({length:limit+5},post));
+  checkStatuses(replies,limit,5);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM '+path+' WHERE github_id=?').get('530').n,limit);
+ }
+});
+
+test('entries older than 24 hours expire even when the Worker clock is stale',async t=>{
+ const token=await quotaUser('540');
+ for(let i=0;i<10;i++)db.prepare("INSERT INTO samples (id,github_id,contributor,date,domain,condition,metadata,request_id) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','-25 hours'),?,?,?,?)")
+  .run('old-'+i,'540','member540',meta.domain,meta.condition,'{}','old-'+i);
+ t.mock.method(globalThis,'fetch',mockChallenge);
+ const stale=Date.now()-2*86400000;
+ t.mock.method(Date,'now',()=>stale);
+ const r=await postSample(token,'today');
+ assert.equal(r.status,201);
+ const current=db.prepare("SELECT COUNT(*) n FROM samples WHERE github_id=? AND date>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')").get('540');
+ assert.equal(current.n,1);
+});
+
+test('public form receives the enforced observation limit',async()=>{
+ const config=await (await request('/api/config')).json();
+ assert.equal(config.observationsPer24h,10);
 });

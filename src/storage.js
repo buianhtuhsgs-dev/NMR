@@ -20,10 +20,15 @@ export async function digest(bytes){
 }
 export async function insert(db,id,name,mime,bytes){
  const key=crypto.randomUUID(), step=900000;
- const ops=[db.prepare('INSERT INTO images(id,sample_id,name,mime,size,bytes,digest) VALUES(?,?,?,?,?,?,?)')
- .bind(key,id,name,mime,bytes.byteLength,bytes.slice(0,step),await digest(bytes))];
+ // D1 executes this whole batch in order. If the quota prevented the parent
+ // insert, skip all image and chunk writes without touching the byte counter.
+ const ops=[db.prepare('INSERT INTO images(id,sample_id,name,mime,size,bytes,digest) '+
+  'SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM samples WHERE id=?)')
+  .bind(key,id,name,mime,bytes.byteLength,bytes.slice(0,step),await digest(bytes),id)];
  for(let i=step;i<bytes.byteLength;i+=step)
-  ops.push(db.prepare('INSERT INTO chunks VALUES(?,?,?)').bind(key,i/step,bytes.slice(i,i+step)));
+  ops.push(db.prepare('INSERT INTO chunks(image_id,part,data) '+
+   'SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM images WHERE id=?)')
+   .bind(key,i/step,bytes.slice(i,i+step),key));
  return ops;
 }
 export async function localBytes(db,row){
