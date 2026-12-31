@@ -38,28 +38,4 @@ jobs:
           ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
           HF_DATASET: AnhTuBui/NMR
           NMR_ORIGIN: https://nmr-repository.buianhtuhsgs.workers.dev
-        run: python sync.py
-
-      - name: Verify Hugging Face access
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          HF_DATASET: AnhTuBui/NMR
-        run: |
-          python - <<'PY'
-          import os
-          from huggingface_hub import HfApi
-          from huggingface_hub.utils import HfHubHTTPError
-          token = os.environ.get("HF_TOKEN", "")
-          if not token:
-              raise SystemExit("Hugging Face token is missing")
-          try:
-              api = HfApi(token=token)
-              api.whoami()
-              info = api.dataset_info(os.environ["HF_DATASET"])
-              print("Hugging Face token authenticated: yes")
-              print("Dataset accessible: yes")
-              print("Dataset public:", not info.private)
-              print("Dataset file count:", len(info.siblings or []))
-          except HfHubHTTPError as e:
-              raise SystemExit("Hugging Face API rejected request (HTTP " + str(e.response.status_code) + ")")
-          PY
+        run: python sync.py --apply
