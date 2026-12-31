@@ -2,7 +2,10 @@ name: NMR Dataset Sync
 
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '12,42 * * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sync.yml', 'sync.py', 'publish_metadata.py']
   workflow_dispatch:
 
 permissions:
@@ -19,6 +22,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -34,5 +39,13 @@ jobs:
           HF_DATASET: AnhTuBui/NMR
           NMR_ORIGIN: https://nmr-repository.buianhtuhsgs.workers.dev
         run: |
-          python sync.py --apply
-          python publish_metadata.py --apply
+          set -euo pipefail
+          echo "Trigger: $GITHUB_EVENT_NAME"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            # Check credentials, buffer and index without mutating the archive.
+            python sync.py
+            python publish_metadata.py
+          else
+            python sync.py --apply
+            python publish_metadata.py --apply
+          fi
