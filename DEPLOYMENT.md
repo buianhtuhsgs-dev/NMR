@@ -50,6 +50,23 @@ Before enabling the archive, confirm permission for **both images and public met
 - The Worker checks the size and SHA-256 of a public read-back before releasing local bytes. It serves archived images through the same image route and verifies the downloaded bytes. Maintain independent backups.
 - The index is rebuilt from public Browse pages and archived paths. It excludes private reports, sessions and later record history. Its cost grows with the collection. Inspect pagination errors, archive mismatches, quotas and job timeouts. Check the latest successful run before relying on the index.
 
+## Image buffer alerts
+
+Deploy the Worker **and** the public assets together using the existing private configuration. No migration, new secret, paid service or permission change is needed. After deployment, reload the site as the founder and open **Reports**. The image counter comes from the same D1 row as the upload limit. It measures all unarchived image bytes, including chunks and items outside the next batch. Check the Cloudflare dashboard separately for total D1 size, other data and daily quotas.
+
+| Waiting image data | Response |
+| --- | --- |
+| Below 300 MB | The banner clears automatically. |
+| 300 MB to below 400 MB | Amber warning. Check the next archive transfer and confirm the queue shrinks. |
+| 400 MB or more | Red warning. Check sync errors, capacity and failed verifications immediately. |
+| Status unavailable | Check the session, Worker version and D1. An unknown value never counts as zero. |
+
+Thresholds use decimal MB and include the exact boundary. They do not pause uploads or delete anything. The existing 450 MB hard ceiling still rejects submissions that would exceed it.
+
+While a signed-in founder has a visible tab, NMR checks every minute and on return to the tab. Reports also checks immediately on entry. **Enable tab notifications** opts the current tab into desktop alerts on supporting browsers. This allows checks while the tab is hidden. Background timers may be delayed. Alerts fire when entering warning or critical from a lower level, then rearm on recovery. Reloading, closing the tab or signing out ends that opt-in.
+
+The existing GitHub Actions sync reports the pre-transfer level in its run summary even when no browser is open. Elevated or unavailable levels add a warning annotation. The public summary uses fixed messages and omits the exact count. It does not post issues, send email or stop the transfer. During rollout an older Worker can produce “status unavailable” until redeployed. Confirm the **schedule** event separately from manual runs. Sync timing depends on GitHub.
+
 ## Recovery and withdrawals
 
 A removal hides the live observation and queues archived paths. The next successful sync removes those files from the current revision, checks for HTTP 404 and refreshes the index. Review older revisions, cached copies and the moderation log separately. Never promise permanent erasure.

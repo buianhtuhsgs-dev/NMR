@@ -14,10 +14,35 @@ def call(path,body=None):
     with opener.open(req,timeout=60) as response:
         if path=='/api/archive': return json.load(response)
         return response.read(10000001)
+def report_storage(level):
+    # Only fixed labels go to public Actions logs. Never echo server text or keys.
+    messages = {
+        'normal': 'Below the image buffer warning threshold.',
+        'warning': 'Warning (300 MB). Check the next sync and monitor the buffer in Reports.',
+        'critical': 'Critical (400 MB). Check Reports and archive transfers now. Uploads may pause at 450 MB.',
+        'unknown': 'Buffer status unavailable. Check the Worker deployment and Reports.',
+    }
+    if not isinstance(level, str) or level not in messages:
+        level = 'unknown'
+    message = messages[level]
+    title = 'NMR image buffer before sync'
+    if os.getenv('GITHUB_ACTIONS') == 'true' and level != 'normal':
+        print(f'::warning title={title} ({level})::{message}')
+    else:
+        print(title, '-', message)
+    summary = os.getenv('GITHUB_STEP_SUMMARY')
+    if summary:
+        try:
+            with open(summary, 'a', encoding='utf-8') as out:
+                out.write(f'## {title}\n\n{message}\n')
+        except OSError:
+            print('Could not save the storage summary. Continuing sync.')
+
 def sync(apply):
     state=call('/api/archive')
     repo=state['repo']
     if repo!=os.environ['HF_DATASET'] or not re.fullmatch(r'[\w-]+/[\w-]+',repo): raise ValueError("Dataset mismatch")
+    report_storage(state.get('storage_level'))
     prefix='https://huggingface.co/datasets/'+repo+'/resolve/main/'
     def relative(url):
         if not url.startswith(prefix+'images/'): raise ValueError('Invalid path')

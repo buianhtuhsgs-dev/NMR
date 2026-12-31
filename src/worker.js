@@ -1,4 +1,4 @@
-import {insert,localBytes,archive,cap,locationFor,digest} from './storage.js';
+import {insert,localBytes,archive,imageBudget,locationFor,digest} from './storage.js';
 const DOMAIN=['Microbial culture','Animal cell culture','Plant tissue culture','Organoid / 3D culture','Other'];
 const CONDITIONS=['Apparently normal','Suspected abnormality','Confirmed contamination','Other confirmed abnormality','Unknown / uncertain'];
 const EVIDENCE=['Not assessed','Visual observation','Independent laboratory confirmation','Other'];
@@ -59,7 +59,9 @@ if(p==='/api/stats'&&m==='GET'){let a=await first(env,'SELECT COUNT(*) AS sample
 if(p==='/api/log'&&m==='GET')return json({entries:await all(env,'SELECT sample_id,date,actor,reason,(SELECT COUNT(*) FROM withdrawals w WHERE w.sample_id=moderation.sample_id) AS pending FROM moderation ORDER BY date DESC LIMIT 500')});
 if(p==='/api/admin/storage'&&m==='GET'){
  assert(u?.admin,403,'Administrator only');
- return json({cap,used:(await first(env,'SELECT bytes FROM storage_budget')).bytes,pending:(await first(env,'SELECT COUNT(*) AS n FROM withdrawals')).n,archived:(await first(env,'SELECT COUNT(*) AS n FROM images WHERE remote IS NOT NULL')).n});
+ const budget=await imageBudget(env.DB);
+ if(url.searchParams.get('usage')==='only')return json(budget);
+ return json({...budget,pending:(await first(env,'SELECT COUNT(*) AS n FROM withdrawals')).n,archived:(await first(env,'SELECT COUNT(*) AS n FROM images WHERE remote IS NOT NULL')).n});
 }
 if(p==='/api/admin/reports'&&m==='GET'){assert(u?.admin,403,'Administrator only');return json({reports:await all(env,'SELECT id,sample_id,date,reason FROM reports ORDER BY date DESC LIMIT 200')})}
 if(p==='/api/samples'&&m==='GET'){let q=bounded(url.searchParams.get('q')||'',200),domain=url.searchParams.get('domain')||'',condition=url.searchParams.get('condition')||'',offset=Number(url.searchParams.get('offset')||0);assert(Number.isInteger(offset)&&offset>=0&&offset<=100000,400,'Invalid page');let where=['removed=0'],values=[];if(domain){assert(DOMAIN.includes(domain),400,'Invalid biological system');where.push('domain=?');values.push(domain)}if(condition){assert(CONDITIONS.includes(condition),400,'Invalid condition');where.push('condition=?');values.push(condition)}if(q){where.push('(instr(lower(id),lower(?))>0 OR instr(lower(metadata),lower(?))>0 OR instr(lower(contributor),lower(?))>0)');values.push(q,q,q)}return json({samples:await enrich(env,await all(env,'SELECT * FROM samples WHERE '+where.join(' AND ')+' ORDER BY date DESC,id DESC LIMIT 50 OFFSET ?',...values,offset))})}

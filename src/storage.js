@@ -1,4 +1,19 @@
 export const cap=450000000;
+// Decimal MB, matching the insert trigger. Count all pending bytes, even when
+// the per-run archive batch is only the first 20 images.
+export async function imageBudget(db) {
+ try {
+  const {bytes:used}=await db.prepare('SELECT bytes FROM storage_budget WHERE id=1').first();
+  if(Number.isSafeInteger(used)&&used>=0) {
+   const level=used>=400_000_000?'critical':used>=300_000_000?'warning':'normal';
+   return {used,cap,level};
+  }
+ } catch {
+  // Failure to read status must not block the operation that frees space.
+ }
+ return {used:null,cap,level:'unknown'};
+}
+
 export async function digest(bytes){
  const d=await crypto.subtle.digest("SHA-256",bytes);
  return [...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,"0")).join("");
@@ -30,11 +45,10 @@ export async function archive(request,env,authOK){
  const db=env.DB;
  const reply=(obj,status=200)=>Response.json(obj,{status,headers:{'Cache-Control':'no-store'}});
  if(!authOK||!env.HF_DATASET)return reply({error:"Archive disabled or unauthorized"},403);
- const url=new URL(request.url);
  if(request.method==='GET'){
   const rows=(await db.prepare('SELECT i.id,i.name,i.size,i.digest FROM images i JOIN samples s ON s.id=i.sample_id WHERE i.remote IS NULL AND s.removed=0 ORDER BY s.date LIMIT 20').all()).results;
   const pending=(await db.prepare('SELECT path FROM withdrawals LIMIT 100').all()).results;
-  return reply({repo:env.HF_DATASET,items:rows.map(i=>({...i,url:locationFor(env.HF_DATASET,i)})),pending});
+  return reply({repo:env.HF_DATASET,storage_level:(await imageBudget(db)).level,items:rows.map(i=>({...i,url:locationFor(env.HF_DATASET,i)})),pending});
  }
  const body=await request.json();
  if(body.withdrawn){

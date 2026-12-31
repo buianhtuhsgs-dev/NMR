@@ -63,3 +63,48 @@ test('archive access, bad remote copies, verified offload and withdrawal queue',
  head=404;assert.equal((await call({withdrawn:item.url})).status,200);
  assert.equal((await (await call()).json()).pending.length,0)
 });
+
+test('storage levels use the full private byte counter with inclusive thresholds',async t=>{
+ const {storageView}=await import('../public/storage-alerts.js');
+ const key='b'.repeat(40);
+ const archiveEnv={...env,HF_DATASET:'demo/nmr',ARCHIVE_KEY:key};
+ const state=async()=>worker.fetch(new Request(base+'/api/archive',{headers:{Authorization:'Bearer '+key}}),archiveEnv);
+ const admin='/api/admin/storage',quick=admin+'?usage=only';
+ for (const path of [admin,quick]) {
+  for(const token of [undefined,'user-token']) assert.equal((await request(path,{token})).status,403);
+ }
+ const denied=await request('/api/archive');
+ assert.equal(denied.status,403);
+ assert.equal('storage_level' in await denied.json(),false);
+ const original=db.prepare('SELECT bytes FROM storage_budget').get().bytes;
+ const change=used=>db.prepare('UPDATE storage_budget SET bytes=? WHERE id=1').run(used);
+ t.after(()=>change(original));
+ for(const [used,level] of [[0,'normal'],[299999999,'normal'],[300000000,'warning'],[399999999,'warning'],
+    [400000000,'critical'],[450000000,'critical'],[399999999,'warning'],[1,'normal']]){
+  change(used);
+  const status={used,cap:450000000,level};
+  const detail=await (await request(admin,{token:'admin-token'})).json();
+  assert.deepEqual(detail,{...status,archived:0,pending:0});
+  const response=await request(quick,{token:'admin-token'});
+  assert.equal(response.headers.get('Cache-Control'),'no-store');
+  assert.deepEqual(await response.json(),status);
+  const batch=await (await state()).json();
+  assert.equal(batch.storage_level,level);
+  assert.equal('used' in batch,false);
+  assert.equal(storageView(detail).level,level);
+  if(used===299999999)assert.match(storageView(detail).amount,/299.999999/);
+ }
+ assert.equal(storageView(null).level,'unknown');
+ assert.equal(storageView({used:null,cap:450000000,level:'normal'}).level,'unknown');
+ assert.equal(storageView({used:0,cap:450000000}).level,'unknown');
+});
+
+test('unavailable budget is never displayed as zero and does not block archive reads',async()=>{
+ const failing={...env,DB:{prepare(sql){
+  if(sql.includes('storage_budget'))throw Error('counter offline');
+  return bind(sql);
+ }},HF_DATASET:'demo/nmr',ARCHIVE_KEY:'a'.repeat(40)};
+ const r=await worker.fetch(new Request(base+'/api/archive',{headers:{Authorization:'Bearer '+failing.ARCHIVE_KEY}}),failing);
+ assert.equal(r.status,200);
+ assert.equal((await r.json()).storage_level,'unknown');
+});
