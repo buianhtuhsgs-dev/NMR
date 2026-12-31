@@ -6,8 +6,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args): return None
 opener=urllib.request.build_opener(NoRedirect)
 def call(path,body=None):
+    headers={'User-Agent':'NMR-Archive-Sync/0.2'}
+    if path=='/api/archive':
+        headers.update({'Authorization':'Bearer '+os.environ['ARCHIVE_KEY'],'Content-Type':'application/json'})
     req=urllib.request.Request(origin+path,data=json.dumps(body).encode() if body else None,
-        headers={'Authorization':'Bearer '+os.environ['ARCHIVE_KEY'],'Content-Type':'application/json'} if path=='/api/archive' else {})
+        headers=headers)
     with opener.open(req,timeout=60) as response:
         if path=='/api/archive': return json.load(response)
         return response.read(10000001)
