@@ -52,7 +52,9 @@ test('archive access, bad remote copies, verified offload and withdrawal queue',
  assert.equal((await request(img)).status,200);
  remote=a.bytes;
  assert.equal((await call({id:item.id})).status,200);
- assert.equal((await request(img)).headers.get('Location'),item.url);
+ const served=await request(img);assert.equal(served.status,200);assert.equal(served.headers.get("Location"),null);
+ assert.deepEqual(new Uint8Array(await served.arrayBuffer()),new Uint8Array(a.bytes));
+ remote=new Uint8Array(a.bytes).slice();remote[0]^=1;assert.equal((await request(img)).status,502);remote=a.bytes;
  assert.equal(db.prepare('SELECT bytes FROM storage_budget').get().bytes,0);
  await request('/api/samples/'+a.id+'/remove',{method:'POST',token:'admin-token',body:'{"reason":"test"}'});
  assert.equal((await request(img)).status,404);

@@ -4,9 +4,6 @@ on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['DATASET_CARD.md']
 
 permissions:
   contents: read
@@ -37,10 +34,5 @@ jobs:
           HF_DATASET: AnhTuBui/NMR
           NMR_ORIGIN: https://nmr-repository.buianhtuhsgs.workers.dev
         run: |
-          if [ "$GITHUB_EVENT_NAME" != push ]; then
-            python sync.py --apply
-          fi
+          python sync.py --apply
           python publish_metadata.py --apply
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            python publish_card.py
-          fi
