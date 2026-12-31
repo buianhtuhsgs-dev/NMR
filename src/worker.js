@@ -1,4 +1,4 @@
-import {insert,localBytes,archive,cap} from './storage.js';
+import {insert,localBytes,archive,cap,locationFor,digest} from './storage.js';
 const DOMAIN=['Microbial culture','Animal cell culture','Plant tissue culture','Organoid / 3D culture','Other'];
 const CONDITIONS=['Apparently normal','Suspected abnormality','Confirmed contamination','Other confirmed abnormality','Unknown / uncertain'];
 const EVIDENCE=['Not assessed','Visual observation','Independent laboratory confirmation','Other'];
@@ -32,8 +32,19 @@ if(url.pathname==='/auth/callback'){const c=cookies(req);assert(c.nmr_oauth_stat
 throw new Http(404,'Not found')}
 async function handle(req,env){const url=new URL(req.url),p=url.pathname,m=req.method;
 if(p.startsWith('/auth/')){assert(m==='GET',405,'Method not allowed');return oauth(req,env,url)}
-if(p.startsWith('/image/')){assert(m==='GET',405,'Method not allowed');const id=p.split('/')[2];const row=await first(env,'SELECT i.id,i.size,i.remote,i.mime,i.bytes,i.name FROM images i JOIN samples s ON s.id=i.sample_id WHERE i.id=? AND s.removed=0',id);assert(row,404,'Image unavailable');if(row.remote)return new Response(null,{status:302,headers:{Location:row.remote,'Cache-Control':'no-store'}});
-return new Response(await localBytes(env.DB,row),{headers:{'Content-Type':row.mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'inline; filename="'+row.name.replace(/[^a-zA-Z0-9._-]/g,'_')+'"'}})}
+if(p.startsWith('/image/')){assert(m==='GET',405,'Method not allowed');const id=p.split('/')[2];const row=await first(env,'SELECT i.id,i.size,i.remote,i.digest,i.mime,i.bytes,i.name FROM images i JOIN samples s ON s.id=i.sample_id WHERE i.id=? AND s.removed=0',id);assert(row,404,'Image unavailable');
+let image;
+if(row.remote){
+ const target=locationFor(env.HF_DATASET,row);
+ assert(row.remote===target,502,'Archive location mismatch');
+ const response=await fetch(target,{headers:{'Cache-Control':'no-cache'}});
+ assert(response.status===200 && Number(response.headers.get('Content-Length'))<=row.size,502,'Archive unavailable');
+ image=await response.arrayBuffer();
+ assert(image.byteLength===row.size && await digest(image)===row.digest,502,'Archive verification failed');
+}else{
+ image=await localBytes(env.DB,row);
+}
+return new Response(image,{headers:{'Content-Type':row.mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'inline; filename="'+row.name.replace(/[^a-zA-Z0-9._-]/g,'_')+'"'}})}
 if(!p.startsWith('/api/'))return env.ASSETS.fetch(req);
 if(!['GET','POST'].includes(m))throw new Http(405,'Method not allowed');if(p==='/api/archive'){
  const key=env.ARCHIVE_KEY;
