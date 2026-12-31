@@ -6,7 +6,11 @@ tags:
 - community-science
 - imagefolder
 ---
+<img src="https://raw.githubusercontent.com/buianhtuhsgs-dev/NMR/main/public/NMR-logo.png" width="315" alt="NMR — Normality Mapping Repository">
+
 # Normality Mapping Repository (NMR)
+
+**Failed cultures are valuable data, too.** We especially welcome existing photos of contaminated or failed cultures. If you know what went wrong, please include the reason. If you’re unsure, say so.
 
 [Browse observations](https://nmr-repository.buianhtuhsgs.workers.dev/#browse) · [Contribute](https://nmr-repository.buianhtuhsgs.workers.dev/#contribute) · [Source code](https://github.com/buianhtuhsgs-dev/NMR)
 

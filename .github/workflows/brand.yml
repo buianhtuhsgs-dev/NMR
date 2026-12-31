@@ -1,0 +1,21 @@
+name: Publish NMR brand
+on:
+  push:
+    branches: [main]
+    paths: ['DATASET_CARD.md']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python publish_card.py
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: AnhTuBui/NMR

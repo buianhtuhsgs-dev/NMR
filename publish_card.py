@@ -1,4 +1,4 @@
-"""Publish the initial NMR card only over an empty card."""
+"""Publish the NMR branding only over the verified previous card."""
 from pathlib import Path
 import os
 from huggingface_hub import HfApi, CommitOperationAdd
@@ -12,10 +12,11 @@ old = Path(api.hf_hub_download(repo, 'README.md', repo_type='dataset', revision=
 new = Path('DATASET_CARD.md').read_bytes()
 if old == new.decode().strip():
     raise SystemExit(0)
-if old and old.replace(' ', '').splitlines() != ['---','license:cc-by-4.0','---']:
-    raise SystemExit('Existing card has additional content. Review manually.')
+import hashlib
+if hashlib.sha256((old+'\n').encode()).hexdigest() != 'fc2bf2b602a0a6cd8458f61e095891cd23a8266225ccd2ffef38758eaac48116':
+    raise SystemExit('Unexpected card revision, manual review required')
 commit = api.create_commit(repo_id=repo,repo_type='dataset',parent_commit=rev,
     operations=[CommitOperationAdd(path_in_repo='README.md',path_or_fileobj=new)],
-    commit_message='Document NMR observations, evidence, attribution and limitations')
+    commit_message='Add NMR logo and invitation for existing observations')
 assert Path(api.hf_hub_download(repo,'README.md',repo_type='dataset',revision=commit.oid)).read_bytes()==new
 print('Card verified')

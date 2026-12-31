@@ -1,4 +1,8 @@
+<img src="public/NMR-logo.png" width="315" alt="NMR — Normality Mapping Repository">
+
 # NMR — Normality Mapping Repository
+
+**Failed cultures are valuable data, too.** We especially welcome existing photos of contaminated or failed cultures. If you know what went wrong, please include the reason. If you’re unsure, say so.
 
 [Browse observations](https://nmr-repository.buianhtuhsgs.workers.dev/#browse) · [Contribute](https://nmr-repository.buianhtuhsgs.workers.dev/#contribute) · [Hugging Face archive](https://huggingface.co/datasets/AnhTuBui/NMR) · [Founder’s note](https://nmr-repository.buianhtuhsgs.workers.dev/#about)
 
