@@ -1,0 +1,21 @@
+name = "nmr-repository"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/auth/*", "/image/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nmr-db"
+database_id = "REPLACE_ME"
+migrations_dir = "migrations"
+
+[vars]
+# Set these from your own free accounts. No R2, paid add-ons or billing details.
+GITHUB_CLIENT_ID = "REPLACE_ME"
+ADMIN_GITHUB_ID = "REPLACE_ME"
+TURNSTILE_SITE_KEY = "REPLACE_ME"
